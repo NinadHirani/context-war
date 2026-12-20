@@ -132,8 +132,8 @@ function esc(s){ const d = document.createElement("div"); d.textContent = s; ret
 function highlight(text, rids){
   let h = esc(text);
   for (const rid of rids){
-    h = h.replace(new RegExp("\\\\b" + rid.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "\\\\b", "g"),
-                  "<mark>" + rid + "</mark>");
+    if (!rid) continue;
+    h = h.split(rid).join("<mark>" + rid + "</mark>");
   }
   return h;
 }
@@ -142,8 +142,10 @@ async function run(){
   go.disabled = true;
   const lines = docs.value.split("\n").map(l => l.trim()).filter(Boolean);
   const documents = lines.map(l => {
-    const m = l.match(/^([A-Za-z]\\w*)\\s*:\\s*(.+)$/);
-    return m ? {id: m[1], text: m[2]} : {text: l};
+    const i = l.indexOf(":");
+    const head = i > 0 ? l.slice(0, i) : "";
+    if (head && /^[A-Za-z][A-Za-z0-9_]*$/.test(head)) return {id: head, text: l.slice(i + 1).trim()};
+    return {text: l};
   });
   try {
     const r = await fetch("/api/context-war/explain", {
