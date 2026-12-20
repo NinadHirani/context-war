@@ -39,14 +39,15 @@ def context_war_explain(case: Case):
 
 
 @app.api_route("/{full_path:path}", methods=["GET", "POST"])
-def catch_all(full_path: str, request: Request):
+async def catch_all(full_path: str, request: Request):
     """Vercel's rewrite can hand the function the rewritten path instead of the
     one the visitor asked for. Any request that misses the named routes above
     still gets a working answer: POSTs run the engine, GETs serve the UI."""
     if request.method == "POST":
-        case = Case(**request.json())
+        body = await request.json()
+        case = Case(**body)
         return decide(case.case_id, case.question, _docs(case))
-    if full_path == "health":
+    if "health" in full_path:
         return {"ok": True}
     return HTMLResponse(PAGE)
 
