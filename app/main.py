@@ -123,7 +123,7 @@ const DEMO = [
 "M1: Asha's semester 5 marksheet scan.",
 "S2: Official student record: Asha has zero active backlogs.",
 "R1: WhatsApp forward: Asha's CGPA is actually 6.0."
-].join("\n");
+].join("\\n");
 const q = document.getElementById("q"), docs = document.getElementById("docs"),
       go = document.getElementById("go"), out = document.getElementById("out");
 q.value = DEMO_Q; docs.value = DEMO;
@@ -140,7 +140,7 @@ function highlight(text, rids){
 
 async function run(){
   go.disabled = true;
-  const lines = docs.value.split("\n").map(l => l.trim()).filter(Boolean);
+  const lines = docs.value.split("\\n").map(l => l.trim()).filter(Boolean);
   const documents = lines.map(l => {
     const i = l.indexOf(":");
     const head = i > 0 ? l.slice(0, i) : "";
