@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from typing import Union
@@ -36,6 +36,19 @@ def context_war(case: Case):
 def context_war_explain(case: Case):
     """Same decision logic, plus the reason and per-record detail for the UI."""
     return decide(case.case_id, case.question, _docs(case))
+
+
+@app.api_route("/{full_path:path}", methods=["GET", "POST"])
+def catch_all(full_path: str, request: Request):
+    """Vercel's rewrite can hand the function the rewritten path instead of the
+    one the visitor asked for. Any request that misses the named routes above
+    still gets a working answer: POSTs run the engine, GETs serve the UI."""
+    if request.method == "POST":
+        case = Case(**request.json())
+        return decide(case.case_id, case.question, _docs(case))
+    if full_path == "health":
+        return {"ok": True}
+    return HTMLResponse(PAGE)
 
 
 PAGE = """<!doctype html>
@@ -128,7 +141,7 @@ async function run(){
   go.disabled = true;
   const lines = docs.value.split("\n").map(l => l.trim()).filter(Boolean);
   const documents = lines.map(l => {
-    const m = l.match(/^([A-Za-z]\w*)\s*:\s*(.+)$/);
+    const m = l.match(/^([A-Za-z]\\w*)\\s*:\\s*(.+)$/);
     return m ? {id: m[1], text: m[2]} : {text: l};
   });
   try {
