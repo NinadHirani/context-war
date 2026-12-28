@@ -1,21 +1,37 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Union
+from .pilot_guard import BoundedBodyMiddleware
 from .engine import decide, evaluate
 
 app = FastAPI(title="Context War")
+app.add_middleware(BoundedBodyMiddleware)
 
 class Doc(BaseModel):
     id: Union[str, int, None] = None
-    text: str = ""
+    text: str = Field(default="", max_length=8000)
 
 class Case(BaseModel):
-    case_id: str = ""
-    question: str = ""
-    documents: list[Union[Doc, str]] = Field(default_factory=list)
+    case_id: str = Field(default="", max_length=100)
+    question: str = Field(default="", max_length=1000)
+    documents: list[Union[Doc, str]] = Field(default_factory=list, max_length=50)
 
     model_config = {"extra": "allow"}
+
+    @model_validator(mode="after")
+    def validate_packet(self):
+        import re
+        ids = set()
+        for index, doc in enumerate(self.documents, 1):
+            text = doc if isinstance(doc, str) else doc.text
+            rid = f"D{index}" if isinstance(doc, str) or doc.id is None or doc.id == "" or doc.id == 0 else str(doc.id)
+            if len(text) > 8000 or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
+                raise ValueError("invalid document size or identifier")
+            if rid in ids:
+                raise ValueError("duplicate document identifier")
+            ids.add(rid)
+        return self
 
 def _docs(case: Case) -> list[dict]:
     return [d if isinstance(d, str) else d.model_dump() for d in case.documents]
@@ -36,20 +52,6 @@ def context_war(case: Case):
 def context_war_explain(case: Case):
     """Same decision logic, plus the reason and per-record detail for the UI."""
     return decide(case.case_id, case.question, _docs(case))
-
-
-@app.api_route("/{full_path:path}", methods=["GET", "POST"])
-async def catch_all(full_path: str, request: Request):
-    """Vercel's rewrite can hand the function the rewritten path instead of the
-    one the visitor asked for. Any request that misses the named routes above
-    still gets a working answer: POSTs run the engine, GETs serve the UI."""
-    if request.method == "POST":
-        body = await request.json()
-        case = Case(**body)
-        return decide(case.case_id, case.question, _docs(case))
-    if "health" in full_path:
-        return {"ok": True}
-    return HTMLResponse(PAGE)
 
 
 PAGE = """<!doctype html>
@@ -102,7 +104,7 @@ PAGE = """<!doctype html>
 <body>
 <header>
   <h1>Context War</h1>
-  <p>Paste a packet, get a verdict with the exact records that prove it.</p>
+  <p>Synthetic demonstration. Review evidence with a human; never submit real student records.</p>
 </header>
 <main>
   <label for="q">Question</label>
@@ -129,15 +131,6 @@ const q = document.getElementById("q"), docs = document.getElementById("docs"),
 q.value = DEMO_Q; docs.value = DEMO;
 
 function esc(s){ const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
-function highlight(text, rids){
-  let h = esc(text);
-  for (const rid of rids){
-    if (!rid) continue;
-    h = h.split(rid).join("<mark>" + rid + "</mark>");
-  }
-  return h;
-}
-
 async function run(){
   go.disabled = true;
   const lines = docs.value.split("\\n").map(l => l.trim()).filter(Boolean);
@@ -152,6 +145,7 @@ async function run(){
       method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({case_id: "ui", question: q.value, documents})
     });
+    if (!r.ok) throw new Error("Request rejected (" + r.status + ")");
     const d = await r.json();
     render(d);
   } catch (e) { out.innerHTML = '<div class="card">Request failed: ' + esc(String(e)) + '</div>'; }
@@ -165,11 +159,11 @@ function render(d){
     return '<li class="' + (isCited ? "cited" : "") + '">' +
       '<span class="tag">' + esc(rec.id) + '</span>' +
       '<span class="kind">' + esc(rec.kind) + (isCited ? " - cited" : "") + '</span><br>' +
-      highlight(rec.text, d.evidence || []) + '</li>';
+      esc(rec.text) + '</li>';
   }).join("");
   out.innerHTML =
     '<div class="card">' +
-    '<span class="badge ' + d.decision + '">' + d.decision.replace("_", " ") + '</span>' +
+    '<span class="badge ' + esc(d.decision) + '">' + esc(d.decision.replace("_", " ") ) + '</span>' +
     '<p class="why">' + esc(d.reason || "") + '</p>' +
     (d.evidence && d.evidence.length ? '<div class="evidence">' +
       d.evidence.map(e => '<span class="chip">' + esc(e) + '</span>').join("") + '</div>' : "") +
