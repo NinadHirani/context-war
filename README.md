@@ -23,7 +23,7 @@ python -m playwright install chromium
 python scripts/check_browser.py
 ```
 
-All 21 tests pass, including 30 independent boundary packets tested through the engine and both HTTP routes. The browser check exercises eligible, ineligible and insufficient-information results at 390x844 and 1280x800. These synthetic tests are not real-world accuracy evidence or an independent fairness review.
+The regression suite covers 30 independent boundary packets through the engine and both HTTP routes, unrelated drives, conflicting policies/facts, unsupported requirements and synthetic review receipts. The browser check exercises eligible, ineligible and insufficient-information results, receipt creation, local JSON download and invalidation at 390x844 and 1280x800. These synthetic tests are not real-world accuracy evidence or an independent fairness review.
 
 ## API
 
@@ -43,10 +43,14 @@ POST /api/context-war accepts:
 
 The fictional result is eligible, citing P1, S1 and S2. POST /api/context-war/explain additionally returns explanatory record details.
 
-Precedence: final policy replaces draft, official correction replaces the corrected record, proven disqualification takes precedence, and conflicting or missing evidence produces insufficient_info.
+Precedence: final policy replaces the same drive's draft; official correction replaces the corrected record. An independently established disqualification takes precedence, but conflicting facts cannot prove that disqualification. Missing evidence, unmatched or conflicting policies and common unsupported criteria produce insufficient_info. The parser supports a narrow numeric vocabulary; it cannot guarantee recognition of all real-world conditions.
+
+## Fictional review receipt
+
+Choose a policy version label, a separate human decision and a reason after running Decide. POST /api/context-war/review recomputes the same engine on the exact submitted packet and rejects a mismatched SHA-256 digest with 409. The browser invalidates the receipt after a packet change. Download the JSON receipt, which contains the original engine suggestion, evidence IDs, an independent human disposition/reason, a version label and packet fingerprint; it does not include raw records or persist to the server. The digest is not a privacy guarantee, the label and human identity are not authenticated, and the receipt is neither signed nor an actual decision or authorization. A real multi-tenant audit ledger and independent fairness validation are out of scope.
 
 ## Scope
 
-This is a finished local technical demonstration of rule extraction, evidence selection, input validation and transparent decision support. Never submit actual student records or use it to make real hiring/admission decisions. A real service would require human oversight, privacy and fairness review, authenticated tenancy, monitoring and independently validated accuracy. Existing hosted endpoints have not been updated by this review.
+This is a local technical demonstration of rule extraction, evidence selection, input validation and transparent decision support. Never submit actual student records or use it to make real hiring/admission decisions. A real service would require human oversight, privacy and fairness review, authenticated tenancy, monitoring and independently validated accuracy. This candidate is on a review branch; no production endpoint was manually deployed.
 
 This is the canonical implementation. The private Vercel adapter is retained only for compatibility.

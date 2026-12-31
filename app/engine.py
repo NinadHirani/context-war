@@ -68,7 +68,7 @@ def classify(rid: str, text: str) -> Record:
         rec.supersedes = m.group(1).upper()
 
     # Rumors and forwards never decide anything, however policy-shaped they read.
-    if NOISE_PAT.search(t) and not OFFICIAL_PAT.search(t):
+    if re.search(r"\b(?:rumou?r|whatsapp|forward(?:ed)?|unofficial|hearsay|unverified)\b", t, re.I) or (NOISE_PAT.search(t) and not OFFICIAL_PAT.search(t)):
         rec.kind = "noise"
         return rec
 
@@ -270,23 +270,25 @@ def resolve_records(records: list[Record]) -> list[Record]:
 
 
 def operative_policy(live: list[Record], question: str) -> Optional[Record]:
-    qdrive = _drive_of(question) or None
+    """Choose one unambiguous policy for the requested drive; never borrow another."""
+    qdrive = _drive_of(question)
+    candidates = [r for r in live if r.kind in ("policy", "policy_draft")]
+    if qdrive:
+        candidates = [r for r in candidates if r.drive and r.drive.lower() == qdrive.lower()]
+    elif len({(r.drive or "").lower() for r in candidates}) > 1:
+        return None
+    finals = [r for r in candidates if r.kind == "policy"]
+    candidates = finals or [r for r in candidates if r.kind == "policy_draft"]
+    if not candidates or len({r.text for r in candidates}) != 1:
+        return None  # multiple nonidentical policies require human clarification
+    return min(candidates, key=lambda r: r.rid)
 
-    def pick(cands: list[Record]) -> Optional[Record]:
-        if qdrive:
-            named = [p for p in cands if p.drive and p.drive.lower() == qdrive.lower()]
-            if named:
-                return named[-1]
-        if len({(p.drive or "").lower() for p in cands}) <= 1:
-            return cands[-1]
-        return None   # several drives, question ambiguous: refuse to guess
-
-    policies = [r for r in live if r.kind == "policy"]
-    chosen = pick(policies) if policies else None
-    if chosen:
-        return chosen
-    drafts = [r for r in live if r.kind == "policy_draft"]
-    return pick(drafts) if drafts else None   # a lone draft still governs
+# This demonstration supports numeric CGPA, percentage and backlog criteria only.
+# Detect common unsupported conditions; this is not a general policy parser.
+UNSUPPORTED_POLICY = re.compile(
+    r"\b(?:degree|diploma|bachelor|master|graduation|graduating|graduate|branch|discipline|"
+    r"citizenship|nationality|experience|certification|interview|language proficiency|"
+    r"age limit|age requirement|or|either|unless|except|conditional)\b", re.I)
 
 # ---------- decision core ----------
 
@@ -306,6 +308,7 @@ def decide(case_id: str, question: str, docs: list[dict]) -> dict:
 
     student_facts: dict[str, tuple[float, str]] = {}
     conflicts: list[str] = []
+    conflict_ids: dict[str, set[str]] = {}
     reasons_noise: list[str] = []
     for rec in live:
         if rec.kind == "noise":
@@ -319,6 +322,7 @@ def decide(case_id: str, question: str, docs: list[dict]) -> dict:
             for k, v in facts.items():
                 if k in student_facts and student_facts[k][0] != v:
                     conflicts.append(f"{k}: {student_facts[k][1]} vs {rec.rid}")
+                    conflict_ids.setdefault(k, set()).update((student_facts[k][1], rec.rid))
                 elif k not in student_facts:
                     student_facts[k] = (v, rec.rid)
 
@@ -330,18 +334,24 @@ def decide(case_id: str, question: str, docs: list[dict]) -> dict:
     evidence: list[str] = []
     if policy is None:
         detail.update(decision=DECISION_INSUFFICIENT, evidence=[],
-                      reason="No operative policy found in the packet.")
+                      reason="No unambiguous operative policy found for the requested drive.")
         return detail
 
     reqs = extract_requirements(policy.text)
     detail["policy"] = policy.rid
     detail["requirements"] = [(r.attr, r.op, r.value) for r in reqs]
     evidence.append(policy.rid)
+    if not reqs or UNSUPPORTED_POLICY.search(policy.text):
+        detail.update(decision=DECISION_INSUFFICIENT, evidence=evidence,
+                      reason="Policy contains no supported numeric requirement or includes a condition requiring manual interpretation.")
+        return detail
 
     failing: list[Requirement] = []
     missing: list[Requirement] = []
     proofs: list[str] = []
     for req in reqs:
+        if req.attr in conflict_ids:
+            continue  # conflicting evidence cannot prove a disqualifier
         if req.attr not in student_facts:
             missing.append(req)
             continue
@@ -363,14 +373,20 @@ def decide(case_id: str, question: str, docs: list[dict]) -> dict:
         detail.update(decision=DECISION_INELIGIBLE, evidence=evidence[:MAX_EVIDENCE], reason=why)
         return detail
 
+    relevant_conflicts = {req.attr: conflict_ids[req.attr] for req in reqs if req.attr in conflict_ids}
+    if relevant_conflicts:
+        for ids in relevant_conflicts.values():
+            for rid in sorted(ids):
+                if rid not in evidence:
+                    evidence.append(rid)
+        why = "; ".join(f"{attr}: {', '.join(sorted(ids))}" for attr, ids in relevant_conflicts.items())
+        detail.update(decision=DECISION_INSUFFICIENT, evidence=evidence[:MAX_EVIDENCE],
+                      reason="Official records conflict: " + why + ".")
+        return detail
+
     if missing:
         detail.update(decision=DECISION_INSUFFICIENT, evidence=evidence[:MAX_EVIDENCE],
                       reason="No record proves " + ", ".join(r.attr for r in missing) + ".")
-        return detail
-
-    if conflicts:
-        detail.update(decision=DECISION_INSUFFICIENT, evidence=evidence[:MAX_EVIDENCE],
-                      reason="Official records conflict: " + "; ".join(conflicts) + ".")
         return detail
 
     for rid in proofs:
