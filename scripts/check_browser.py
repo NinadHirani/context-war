@@ -29,7 +29,7 @@ with sync_playwright() as p:
         records = page.locator("#docs")
         records.fill(records.input_value().replace("7.2", "6.2"))
         expect(page.locator("#review")).to_be_hidden()
-        expect(page.get_by_role("button",name="Download JSON")).to_be_disabled()
+        expect(page.locator("#download-review")).to_be_disabled()  # hidden panel excludes button from accessibility tree
         page.get_by_role("button", name="Decide").click()
         expect(page.locator(".badge")).to_have_text("ineligible")
         records.fill("P1: <script>alert(1)</script>")
